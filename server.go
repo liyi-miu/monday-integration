@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"strconv"
 )
 
 // Server holds dependencies for our HTTP server.
@@ -121,44 +120,53 @@ func (s *Server) handleBoards() http.HandlerFunc {
 	}
 }
 
-// handleCreateItem handles the form submission to create a new item.
+// handleCreateItem decodes a JSON request with a dynamic map of column data to create a new item.
 func (s *Server) handleCreateItem() http.HandlerFunc {
+	// This request struct matches the flexible JSON payload we expect from the frontend.
+	// It uses the ColumnData struct defined in your monday_client.go file.
+	type createItemRequest struct {
+		BoardID      int64                 `json:"BoardID"`
+		Name         string                `json:"Name"`
+		GroupName    string                `json:"GroupName"`
+		ColumnValues map[string]ColumnData `json:"ColumnValues"`
+	}
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.monday.IsAuthenticated() {
 			s.respondError(w, http.StatusUnauthorized, "Not authenticated")
 			return
 		}
 
-		// Parse the form data from the request body.
-		if err := r.ParseForm(); err != nil {
-			s.respondError(w, http.StatusBadRequest, "Invalid form data")
+		// Decode the incoming JSON payload into our request struct.
+		var req createItemRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			s.respondError(w, http.StatusBadRequest, "Invalid JSON request body")
 			return
 		}
 
-		boardIDStr := r.FormValue("boardId")
-		boardID, err := strconv.ParseInt(boardIDStr, 10, 64)
-		if err != nil {
-			s.respondError(w, http.StatusBadRequest, "Invalid Board ID")
+		// Basic validation for the incoming data.
+		if req.BoardID <= 0 || req.Name == "" {
+			s.respondError(w, http.StatusBadRequest, "BoardID and Name are required fields.")
 			return
 		}
 
-		// Create the data struct to pass to the Monday client.
+		// The request struct's shape matches CreateItemData, so we can use its fields directly.
 		itemData := CreateItemData{
-			BoardID: boardID,
-			Name:    r.FormValue("name"),
-			Email:   r.FormValue("email"),
-			Phone:   r.FormValue("phone"),
+			BoardID:      req.BoardID,
+			Name:         req.Name,
+			ColumnValues: req.ColumnValues,
+			GroupName:    req.GroupName,
 		}
 
-		// Call the client to create the item.
+		// Call the client to create the item using the flexible data structure.
 		newItem, err := s.monday.CreateBoardItem(r.Context(), itemData)
 		if err != nil {
 			log.Printf("ERROR: Failed to create Monday.com item: %v", err)
-			s.respondError(w, http.StatusInternalServerError, "Failed to create item")
+			s.respondError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 
-		log.Printf("INFO: Successfully created item %d on board %d", newItem.ID, boardID)
+		log.Printf("INFO: Successfully created item with ID %s on board %d", newItem.ID, itemData.BoardID)
 		s.respondJSON(w, http.StatusCreated, newItem)
 	}
 }

@@ -53,6 +53,10 @@
       </select>
     </div>
     <div class="form-group">
+      <label for="group-name-input">Group Name</label>
+      <input type="text" id="group-name-input" name="groupName" required>
+    </div>
+    <div class="form-group">
       <label for="name-input">Name</label>
       <input type="text" id="name-input" name="name" required>
     </div>
@@ -61,6 +65,7 @@
       <input type="email" id="email-input" name="email" required>
     </div>
     <div class="form-group">
+      <input type="text" id="phone-field-name-input" name="phone-field-name" required>
       <label for="phone-input">Phone</label>
       <input type="text" id="phone-input" name="phone" required>
     </div>
@@ -137,25 +142,34 @@
       submitBtn.disabled = true;
 
       const formData = new FormData(createForm);
+      const columnValues = {};
+
+      columnValues[formData.get("phone-field-name")] = { Value: formData.get("phone"), Type: 'phone' }
+
+      const payload = {
+        BoardID: parseInt(formData.get("boardId"), 10),
+        Name: formData.get("name"),
+        GroupName: formData.get("groupName"),
+        ColumnValues: columnValues
+      };
 
       try {
         const response = await fetch('/api/create-item', {
           method: 'POST',
-          body: new URLSearchParams(formData)
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
         });
 
-        const resultData = await response.json();
+        const result = await response.json();
+        if (!response.ok) { throw new Error(result.error || 'Unknown error'); }
 
-        if (!response.ok) {
-          throw new Error(resultData.error || 'An unknown error occurred.');
-        }
-
-        resultDiv.textContent = `Success! Created item:\n${JSON.stringify(resultData, null, 2)}`;
-        createForm.reset(); // Clear the form
-        boardSelect.innerHTML = '<option value="" disabled selected>Select a workspace first...</option>';
+        resultDiv.textContent = `Successfully created item "${result.Name}" (ID: ${result.ID})!`;
+        resultDiv.className = 'success';
+        createForm.reset();
 
       } catch (error) {
         resultDiv.textContent = `Error: ${error.message}`;
+        resultDiv.className = 'error';
       } finally {
         submitBtn.disabled = false;
       }
